@@ -1,5 +1,5 @@
-import colorsys
 import json
+import math
 import os
 import random
 
@@ -8,15 +8,16 @@ from kivy.clock import Clock
 from kivy.core.image import Image as CoreImage
 from kivy.core.text import Label as CoreLabel
 from kivy.core.window import Window
-from kivy.graphics import (ClearBuffers, ClearColor, Color, Ellipse, Fbo, Line,
-                           PopMatrix, PushMatrix, Rectangle, RoundedRectangle,
-                           Rotate, Scale, Triangle)
+from kivy.graphics import (ClearBuffers, ClearColor, Color, Fbo, Line, Rectangle,
+                           RoundedRectangle)
 from kivy.graphics.texture import Texture
 from kivy.metrics import dp, sp
 from kivy.properties import NumericProperty
 from kivy.uix.anchorlayout import AnchorLayout
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.floatlayout import FloatLayout
+from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
 from kivy.uix.modalview import ModalView
 from kivy.uix.screenmanager import FadeTransition, Screen, ScreenManager
@@ -25,7 +26,7 @@ from kivy.uix.stencilview import StencilView
 from kivy.uix.widget import Widget
 from kivymd.app import MDApp
 
-from scenes2 import SCENES2
+import art
 
 # ───────────────────────── палитра ─────────────────────────
 BG = (0.05, 0.06, 0.12, 1)
@@ -40,213 +41,21 @@ HL = (0.2, 0.25, 0.42, 1)
 SAME = (0.28, 0.38, 0.6, 1)
 SELC = (0.2, 0.55, 0.65, 1)
 
-DIFFS = [("Лёгкий", 10, 4, 3), ("Средний", 15, 6, 3), ("Сложный", 20, 8, 3), ("Мастер", 25, 10, 4)]
-# название, клеток в стороне сектора, цветов (с фоном), секторов по стороне картины
+DIFFS = [("Лёгкий", 15, 5), ("Средний", 25, 7), ("Сложный", 35, 9), ("Мастер", 50, 11)]  # название, размер, число цветов (с фоном)
 
-# ───────────────────────── рисование картинок ─────────────────────────
-S = 1024
-
-
-def disc(x, y, r, col):
-    Color(*col)
-    Ellipse(pos=(x - r, y - r), size=(2 * r, 2 * r))
-
-
-def hsv(h, s, v):
-    return colorsys.hsv_to_rgb(h % 1.0, s, v)
-
-
-def grad_tex(colors, h=128):
-    """Вертикальный градиент: colors[0] — верх, colors[-1] — низ."""
-    buf = bytearray()
-    n = len(colors) - 1
-    for k in range(h):
-        t = (1 - k / (h - 1)) * n
-        i = min(int(t), n - 1)
-        f = t - i
-        a, b = colors[i], colors[i + 1]
-        buf += bytes(int(max(0, min(1, a[j] + (b[j] - a[j]) * f)) * 255) for j in range(3))
-    tex = Texture.create(size=(1, h), colorfmt="rgb")
-    tex.blit_buffer(bytes(buf), colorfmt="rgb", bufferfmt="ubyte")
-    tex.mag_filter = "linear"
-    tex.min_filter = "linear"
-    return tex
-
-
-def sky(colors, y0=0, h=S):
-    Color(1, 1, 1, 1)
-    Rectangle(texture=grad_tex(colors), pos=(0, y0), size=(S, h))
-
-
-def pine(x, y, h, col):
-    Color(*col)
-    w = h * 0.42
-    Rectangle(pos=(x - w * 0.07, y - h * 0.08), size=(w * 0.14, h * 0.16))
-    for k in range(3):
-        sw = w * (1 - k * 0.25)
-        yy = y + k * h * 0.26
-        Triangle(points=[x - sw, yy, x + sw, yy, x, yy + h * (0.48 + k * 0.1)])
-
-
-def landscape(r, sk, sun_col, sun_pos, sun_r, ridges, water=None, stars=0, deco=None):
-    sky(sk)
-    for _ in range(stars):
-        disc(r.uniform(0, S), r.uniform(S * 0.45, S), r.uniform(1.5, 4), (1, 1, 1, r.uniform(0.4, 1)))
-    sx, sy = sun_pos
-    for k in range(7, 0, -1):
-        disc(sx, sy, sun_r + k * 38, (*sun_col, 0.06))
-    disc(sx, sy, sun_r, (*sun_col, 1))
-    base = 380
-    for j, col in enumerate(ridges):
-        b = base - j * 70
-        Color(*col)
-        Rectangle(pos=(0, 0), size=(S, b))
-        for x in range(-150, S + 150, 190):
-            h = r.uniform(110, 260) - j * 22
-            xx = x + r.uniform(-40, 40)
-            Triangle(points=[xx, b, xx + 190, b + h, xx + 380, b])
-    front = base - (len(ridges) - 1) * 70
-    if water:
-        Color(1, 1, 1, 1)
-        Rectangle(texture=grad_tex(water), pos=(0, 0), size=(S, front))
-        Color(*sun_col, 0.4)
-        for k in range(9):
-            w = 220 - k * 20
-            Rectangle(pos=(sx - w / 2, front - 20 - k * 16), size=(w, 7))
-    if deco == "pines":
-        for _ in range(16):
-            pine(r.uniform(0, S), r.uniform(10, front - 10), r.uniform(120, 240), (0.02, 0.05, 0.1, 1))
-    if deco == "mist":
-        for _ in range(9):
-            disc(r.uniform(0, S), r.uniform(front - 20, front + 160), r.uniform(80, 150), (1, 1, 1, 0.1))
-        for _ in range(60):
-            x, y = r.uniform(0, S), r.uniform(10, front - 10)
-            disc(x, y, r.uniform(5, 10), hsv(r.choice([0.0, 0.12, 0.8]), 0.5, 1))
-
-
-def sc_sunset():
-    landscape(random.Random(1), [(.13, .1, .35), (.5, .22, .5), (.97, .45, .4), (1, .78, .45)],
-              (1, .85, .5), (512, 470), 120,
-              [(.55, .3, .55), (.4, .2, .5), (.28, .15, .4), (.16, .1, .3)],
-              water=[(.4, .22, .48), (.12, .08, .25)])
-
-
-def sc_moon():
-    landscape(random.Random(2), [(.02, .03, .12), (.07, .12, .3), (.2, .3, .5)],
-              (.95, .95, .85), (700, 720), 80,
-              [(.1, .18, .35), (.07, .13, .28), (.04, .09, .2), (.02, .05, .12)],
-              stars=140, deco="pines")
-
-
-def sc_dawn():
-    landscape(random.Random(3), [(.55, .75, .9), (.98, .8, .8), (1, .9, .7)],
-              (1, .95, .7), (300, 430), 90,
-              [(.55, .75, .7), (.4, .65, .55), (.25, .5, .4), (.15, .38, .3)],
-              deco="mist")
-
-
-def sc_space():
-    r = random.Random(4)
-    sky([(.02, .02, .1), (.12, .04, .28), (.2, .06, .3)])
-    for _ in range(7):
-        disc(r.uniform(0, S), r.uniform(0, S), r.uniform(120, 260), (*hsv(r.choice([.75, .6, .9]), .8, .8), .07))
-    for _ in range(240):
-        disc(r.uniform(0, S), r.uniform(0, S), r.uniform(1, 3.5), (1, 1, 1, r.uniform(.3, 1)))
-    px, py, pr = 660, 420, 230
-    disc(px, py, pr, (.95, .55, .3))
-    for k in range(6):
-        disc(px - 40 + k * 10, py + 20 - k * 8, pr - k * 28, (.7, .25, .2, .13))
-    for k in range(4):
-        Color(.55, .2, .15, .22)
-        Rectangle(pos=(px - pr + 20 + k * 6, py - 120 + k * 70), size=(2 * pr - 40 - k * 12, 22))
-    disc(px - 80, py + 90, 60, (1, .85, .6, .12))
-    PushMatrix()
-    Rotate(angle=-18, origin=(px, py))
-    for k, a in enumerate((.9, .6, .4)):
-        Color(1, .88, .6, a)
-        Line(ellipse=(px - 330 - k * 22, py - 70 - k * 8, 660 + k * 44, 140 + k * 16), width=dp(5) - k)
-    PopMatrix()
-    disc(190, 760, 70, (.6, .8, 1))
-    disc(170, 780, 70, (.05, .06, .2, .35))
-    disc(280, 190, 34, (.8, .8, .9))
-
-
-def sc_ocean():
-    r = random.Random(5)
-    sky([(.3, .6, .95), (.7, .85, 1), (1, .9, .75)])
-    for k in range(6, 0, -1):
-        disc(720, 640, 100 + k * 34, (1, .95, .7, .08))
-    disc(720, 640, 100, (1, .96, .75))
-    for cx, cy in [(220, 840), (620, 920), (900, 800)]:
-        for k in range(5):
-            disc(cx + k * 50 - 100, cy + r.uniform(-15, 15), r.uniform(45, 75), (1, 1, 1, .92))
-    hz = 470
-    Color(1, 1, 1, 1)
-    Rectangle(texture=grad_tex([(.2, .62, .85), (.05, .32, .62), (.02, .15, .4)]), pos=(0, 0), size=(S, hz))
-    for row in range(10):
-        y = 30 + row * 44
-        for x in range(-60 + (row % 2) * 45, S + 60, 90):
-            Color(1, 1, 1, .08 + row * .012)
-            Ellipse(pos=(x, y), size=(70 - row * 3, 10 + row))
-    Color(1, .95, .7, .35)
-    for k in range(8):
-        w = 200 - k * 20
-        Rectangle(pos=(720 - w / 2, hz - 20 - k * 18), size=(w, 6))
-    Color(.4, .22, .16, 1)
-    Rectangle(pos=(260, 392), size=(150, 38))
-    Triangle(points=[410, 430, 410, 392, 450, 430])
-    Triangle(points=[260, 430, 260, 392, 232, 430])
-    Rectangle(pos=(330, 430), size=(9, 230))
-    Color(1, 1, 1, 1)
-    Triangle(points=[342, 445, 342, 650, 450, 445])
-    Color(1, .93, .8, 1)
-    Triangle(points=[326, 445, 326, 600, 235, 445])
-
-
-def sc_mandala(k):
-    def draw():
-        r = random.Random(100 + k)
-        h = k / 12
-        cols = [hsv(h, .55, 1), hsv(h + .12, .5, 1), hsv(h + .5, .4, 1), hsv(h + .62, .5, .95)]
-        sky([hsv(h, .6, .3), hsv(h + .08, .7, .12)])
-        cx = cy = S / 2
-        n = r.choice([6, 8, 10, 12])
-        for L in range(5):
-            rad = 470 - L * 85
-            col = cols[L % 4]
-            m = n * (1 + L % 2)
-            for i in range(m):
-                PushMatrix()
-                Rotate(angle=360 / m * i + L * 9, origin=(cx, cy))
-                w = rad * 6.28 / m * 0.9
-                Color(col[0], col[1], col[2], .9 - L * .08)
-                Ellipse(pos=(cx - w / 2, cy + rad * .25), size=(w, rad * .75))
-                Color(1, 1, 1, .25)
-                Ellipse(pos=(cx - w * .18, cy + rad * .45), size=(w * .36, rad * .35))
-                PopMatrix()
-        disc(cx, cy, 60, (1, 1, 1, .95))
-        disc(cx, cy, 34, cols[0])
-    return draw
-
-
+# ───────────────────────── библиотека картин ─────────────────────────
 BASE = os.path.dirname(os.path.abspath(__file__))
-_BASE_PICS = [("sunset", "Закат у озера", "Природа", sc_sunset),
-              ("moon", "Лунная ночь", "Природа", sc_moon),
-              ("dawn", "Рассвет в долине", "Природа", sc_dawn),
-              ("ocean", "Морской бриз", "Природа", sc_ocean),
-              ("space", "Космос", "Фантастика", sc_space)]
 
 
 def scan_packs():
-    """assets/pics/<Категория>/*.jpg|png и assets/stickers/*.jpg|png (+ assets/credits.json)."""
+    """Свои картины: assets/pics/<любая папка>/*.jpg|png (+ assets/credits.json с названием и автором)."""
     base = os.path.join(BASE, "assets")
     try:
         with open(os.path.join(base, "credits.json"), encoding="utf-8") as f:
             credits = json.load(f)
     except Exception:
         credits = {}
-    ext = (".jpg", ".jpeg", ".png")
-    pics, stick = [], []
+    pics = []
     pd = os.path.join(base, "pics")
     if os.path.isdir(pd):
         for cat in sorted(os.listdir(pd)):
@@ -254,72 +63,57 @@ def scan_packs():
             if not os.path.isdir(cd):
                 continue
             for fn in sorted(os.listdir(cd)):
-                if fn.lower().endswith(ext):
+                if fn.lower().endswith((".jpg", ".jpeg", ".png")):
                     rel = cat + "/" + fn
                     c = credits.get(rel, {})
                     title = c.get("title") or os.path.splitext(fn)[0].replace("_", " ").replace("-", " ")
-                    pics.append(dict(id="f:" + rel, title=title[:60], cat=cat,
-                                     src=os.path.join(cd, fn), author=c.get("author", "")))
-    sd = os.path.join(base, "stickers")
-    if os.path.isdir(sd):
-        for fn in sorted(os.listdir(sd)):
-            if fn.lower().endswith(ext):
-                stick.append(dict(id="f:" + fn, src=os.path.join(sd, fn)))
-    return pics, stick
+                    pics.append(dict(id="f:" + rel, title=title[:60], src=os.path.join(cd, fn),
+                                     author=c.get("author", "")))
+    return pics
 
 
-PICS = [dict(id=i, title=t, cat=c, src=f, author="") for i, t, c, f in _BASE_PICS + SCENES2]
-_fp, _fs = scan_packs()
-PICS += _fp
-PICS += [dict(id="m%d" % k, title="Мандала %d" % (k + 1), cat="Мандалы", src=sc_mandala(k), author="")
-         for k in range(24)]
-PICS += [dict(id=s["id"], title=os.path.splitext(os.path.basename(s["src"]))[0], cat="Стикеры",
-              src=s["src"], author="") for s in _fs]
-STICKERS = []
+PICS = [dict(id=i, title=t, src=f, author="") for i, t, f in art.ILLUSTRATIONS] + scan_packs()
+for _n, _p in enumerate(PICS, start=1):
+    _p["no"] = _n
 PIC_BY_ID = {p["id"]: p for p in PICS}
-ST_BY_ID = {s["id"]: s for s in STICKERS}
-CATS = ["Все"] + list(dict.fromkeys(p["cat"] for p in PICS))
-
 _TEX, _FBO, _REG = {}, {}, {}
-_CAP = {"p": 12, "s": 60}
+_CAP = 14
+_KB = None
 
 
-def _file_tex(path, size):
-    """Картинка из assets (квадратная, fetch_art.py делает 1024x1024). Pillow не нужен: грузит SDL2_image."""
+def _file_tex(path):
     tex = CoreImage(path).texture
     tex.mag_filter = tex.min_filter = "linear"
     return tex
 
 
 def get_tex(key):
+    global _KB
     t = _TEX.pop(key, None)
     if t is not None:
         _TEX[key] = t
         return t
-    item = (PIC_BY_ID if key[0] == "p" else ST_BY_ID)[key[1]]
-    size = 1024 if key[0] == "p" else 512
+    item = PIC_BY_ID[key[1]]
     if callable(item["src"]):
-        scale = size / 1024.0
-        fbo = Fbo(size=(size, size))
+        if _KB is None:
+            _KB = art.kivy_backend()
+        art.use(_KB)
+        fbo = Fbo(size=(1024, 1024))
         with fbo:
             ClearColor(0, 0, 0, 0)
             ClearBuffers()
-            PushMatrix()
-            Scale(scale, scale, 1)
             item["src"]()
-            PopMatrix()
         fbo.draw()
         _FBO[key] = fbo
         tex = fbo.texture
     else:
         try:
-            tex = _file_tex(item["src"], size)
+            tex = _file_tex(item["src"])
         except Exception:
-            tex = grad_tex([(.2, .2, .3), (.1, .1, .2)])
+            tex = Texture.create(size=(2, 2), colorfmt="rgb")
     _TEX[key] = tex
-    keys = [k for k in _TEX if k[0] == key[0]]
-    while len(keys) > _CAP[key[0]]:
-        old = keys.pop(0)
+    while len(_TEX) > _CAP:
+        old = next(iter(_TEX))
         _TEX.pop(old, None)
         _FBO.pop(old, None)
         for rk in [k for k in _REG if k[0] == old]:
@@ -388,15 +182,16 @@ class PictureView(Widget):
         self.canvas.clear()
         if self.width < 2:
             return
-        tex = get_tex(self.key)
+        tex = get_tex(self.key) if (self.unlocked or self.ghost > 0) else None
         n = self.grid
         x, y, w, h = self.x, self.y, self.width, self.height
         ps = w / n
         with self.canvas:
             Color(*PANEL)
             Rectangle(pos=(x, y), size=(w, h))
-            Color(1, 1, 1, self.ghost)
-            Rectangle(texture=tex, pos=(x, y), size=(w, h))
+            if tex is not None and self.ghost > 0:
+                Color(1, 1, 1, self.ghost)
+                Rectangle(texture=tex, pos=(x, y), size=(w, h))
             for i in range(n * n):
                 r, c = divmod(i, n)
                 p = (x + c * ps, y + h - (r + 1) * ps)
@@ -502,7 +297,7 @@ def kmeans(pts, k, it=8):
 
 
 def build_puzzle(key, size, ncol, n=1, sector=0):
-    """Нонограмма size x size из сектора (sector) картины, поделённой на n x n секторов."""
+    """Нонограмма size x size из картины (n, sector — зарезервировано, по умолчанию вся картина)."""
     ck = (key, size, ncol, n, sector)
     if ck in _PZ:
         return _PZ[ck]
@@ -526,11 +321,17 @@ def build_puzzle(key, size, ncol, n=1, sector=0):
             pts.append((rs / 2295.0, gs / 2295.0, bs / 2295.0))
     cen, asg = kmeans(pts, ncol)
     cnt = [0] * ncol
-    for a_ in asg:
+    edge = [0] * ncol
+    for i, a_ in enumerate(asg):
         cnt[a_] += 1
-    bg = max(range(ncol), key=lambda j: cnt[j])
-    order = sorted((j for j in range(ncol) if j != bg and cnt[j] > 0), key=lambda j: -cnt[j])
-    remap = {bg: 0}
+        r, c = divmod(i, size)
+        if r in (0, size - 1) or c in (0, size - 1):
+            edge[a_] += 1
+    bg = max(range(ncol), key=lambda j: edge[j])  # фон = цвет, который чаще всего по краям картинки
+    merged = {j for j in range(ncol)
+              if j == bg or sum((cen[j][t] - cen[bg][t]) ** 2 for t in range(3)) < .035}  # близкие к фону оттенки тоже фон
+    order = sorted((j for j in range(ncol) if j not in merged and cnt[j] > 0), key=lambda j: -cnt[j])
+    remap = {j: 0 for j in merged}
     for k, j in enumerate(order, start=1):
         remap[j] = k
     pz = Puzzle(size, size, [cen[j] for j in order], [remap[a_] for a_ in asg])
@@ -630,6 +431,13 @@ class PicrossBoard(StencilView):
         self._moving = False
         self._rec = None
         self._last = (0, 0)
+        self._tid = {}
+        self._pinch = False
+        self._ignore = False
+        self._pt = ()
+        self._d0 = 1.0
+        self._pc = (0.0, 0.0)
+        self._cell0 = self.cell
         self.prev = Texture.create(size=(pz.w, pz.h), colorfmt="rgb")
         self.prev.mag_filter = self.prev.min_filter = "nearest"
         self._trig = Clock.create_trigger(self.redraw, -1)
@@ -641,7 +449,7 @@ class PicrossBoard(StencilView):
             self.fitted = True
             pz = self.g.pz
             fit = min(self.width / (pz.w + .8 * self.maxr), self.height / (pz.h + .8 * self.maxc))
-            self.cell = max(dp(20), min(dp(44), fit))
+            self.cell = max(dp(14), min(dp(44), fit))
         self._trig()
 
     def request_redraw(self):
@@ -660,19 +468,6 @@ class PicrossBoard(StencilView):
         self.sx = min(max(self.sx, 0), max(0, pz.w * cell - vw))
         self.sy = min(max(self.sy, 0), max(0, pz.h * cell - vh))
 
-    def zoom(self, f):
-        old = self.cell
-        new = max(dp(14), min(dp(64), old * f))
-        if new == old:
-            return
-        vw, vh = self._geo()[6:8]
-        cx, cy = (self.sx + vw / 2) / old, (self.sy + vh / 2) / old
-        self.cell = new
-        self.sx, self.sy = cx * new - vw / 2, cy * new - vh / 2
-        self._cache.clear()
-        self._clamp()
-        self._trig()
-
     def update_preview(self):
         pz = self.g.pz
         pal = [tuple(int(x * 255) for x in c) for c in pz.pal]
@@ -688,6 +483,8 @@ class PicrossBoard(StencilView):
         k = (t, int(fs), col)
         tx = self._cache.get(k)
         if tx is None:
+            if len(self._cache) > 800:
+                self._cache.clear()
             l = CoreLabel(text=t, font_size=max(8, int(fs)), color=col)
             l.refresh()
             tx = self._cache[k] = l.texture
@@ -749,7 +546,8 @@ class PicrossBoard(StencilView):
                     cc = pz.pal[col - 1] if col else (.35, .37, .45)
                     Color(*cc, a)
                     Rectangle(pos=(x + 1, y + 1), size=(cell - 2, kc - 2))
-                    self._text(str(n), kc * .62, tcol(cc, a), x + cell / 2, y + kc / 2)
+                    if kc * .62 >= dp(5):
+                        self._text(str(n), kc * .62, tcol(cc, a), x + cell / 2, y + kc / 2)
             for r in range(r0, r1 + 1):
                 runs = pz.rows[r]
                 a = .3 if g.row_ok(r) else 1
@@ -759,7 +557,8 @@ class PicrossBoard(StencilView):
                     cc = pz.pal[col - 1] if col else (.35, .37, .45)
                     Color(*cc, a)
                     Rectangle(pos=(x + 1, y + 1), size=(kc - 2, cell - 2))
-                    self._text(str(n), kc * .62, tcol(cc, a), x + kc / 2, y + cell / 2)
+                    if kc * .62 >= dp(5):
+                        self._text(str(n), kc * .62, tcol(cc, a), x + kc / 2, y + cell / 2)
             Color(*PANEL)
             Rectangle(pos=(self.x, gyt), size=(CW, CH))
             s = min(CW, CH) - dp(6)
@@ -785,13 +584,34 @@ class PicrossBoard(StencilView):
         elif m == "xoff" and v == -2:
             g.set(i, -1, self._rec)
 
+    def _finish_stroke(self):
+        if self._mode and self._rec:
+            self.g.undo.append(self._rec)
+            self.g.redo.clear()
+        self._mode, self._rec, self._moving = None, None, False
+
+    def _start_pinch(self):
+        a, b = list(self._tid.values())[:2]
+        self._pt = (a.uid, b.uid)
+        self._d0 = max(1.0, math.hypot(a.x - b.x, a.y - b.y))
+        mx, my = (a.x + b.x) / 2.0, (a.y + b.y) / 2.0
+        cell, kc, CW, CH, gx0, gyt, vw, vh = self._geo()
+        self._pc = ((mx - gx0 + self.sx) / cell, (gyt - my + self.sy) / cell)
+        self._cell0 = cell
+        self._pinch = True
+
     def on_touch_down(self, touch):
         if not self.collide_point(*touch.pos):
             return super().on_touch_down(touch)
-        g = self.g
         touch.grab(self)
+        self._tid[touch.uid] = touch
+        if len(self._tid) >= 2:
+            self._finish_stroke()
+            self._start_pinch()
+            return True
+        g = self.g
         self._last = touch.pos
-        self._mode, self._rec = None, None
+        self._mode, self._rec, self._ignore = None, None, False
         self._moving = g.tool == "move"
         if self._moving:
             return True
@@ -808,8 +628,23 @@ class PicrossBoard(StencilView):
         return True
 
     def on_touch_move(self, touch):
-        if touch.grab_current is not self:
+        if touch.grab_current is not self or touch.uid not in self._tid:
             return False
+        if self._pinch:
+            a, b = (self._tid.get(u) for u in self._pt)
+            if a is None or b is None:
+                return True
+            d = max(1.0, math.hypot(a.x - b.x, a.y - b.y))
+            mx, my = (a.x + b.x) / 2.0, (a.y + b.y) / 2.0
+            self.cell = max(dp(8), min(dp(70), self._cell0 * d / self._d0))
+            cell, kc, CW, CH, gx0, gyt, vw, vh = self._geo()
+            self.sx = self._pc[0] * cell - (mx - gx0)
+            self.sy = self._pc[1] * cell - (gyt - my)
+            self._clamp()
+            self._trig()
+            return True
+        if self._ignore:
+            return True
         if self._moving:
             self.sx -= touch.dx
             self.sy += touch.dy
@@ -831,10 +666,15 @@ class PicrossBoard(StencilView):
         if touch.grab_current is not self:
             return False
         touch.ungrab(self)
-        if self._mode and self._rec:
-            self.g.undo.append(self._rec)
-            self.g.redo.clear()
-        self._mode, self._rec = None, None
+        self._tid.pop(touch.uid, None)
+        if self._pinch:
+            if len(self._tid) < 2:
+                self._pinch = False
+                self._ignore = bool(self._tid)
+        else:
+            self._finish_stroke()
+        if not self._tid:
+            self._ignore = False
         if self.on_change:
             self.on_change(True)
         return True
@@ -859,15 +699,15 @@ class Swatch(BoxLayout):
 
 
 class GameScreen(Screen):
-    def start(self, g, pic, skey, sector=0, n=1):
-        self.g, self.pic, self.skey, self.sector = g, pic, skey, sector
+    def start(self, g, pic, skey):
+        self.g, self.pic, self.skey = g, pic, skey
         self.clear_widgets()
         root = BoxLayout(orientation="vertical", padding=dp(8), spacing=dp(6))
         self.add_widget(root)
         top = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(8))
         top.add_widget(RBtn("<", size_hint_x=None, width=dp(44),
                             on_release=lambda *_: MDApp.get_running_app().go_home()))
-        top.add_widget(lab("%s · часть %d/%d" % (pic["title"], sector + 1, n * n), 15, TXT, True, align="left"))
+        top.add_widget(lab("Картина №%d" % pic["no"], 17, TXT, True, align="left"))
         self.pct = lab("0%", 17, GOLD, True)
         self.pct.size_hint_x = None
         self.pct.width = dp(60)
@@ -897,8 +737,7 @@ class GameScreen(Screen):
         root.add_widget(r1)
         r2 = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(6))
         self.err_btn = RBtn("Ошибки")
-        for name, cb in (("  -  ", lambda: self.board.zoom(1 / 1.25)), ("  +  ", lambda: self.board.zoom(1.25)),
-                         ("Подсказка", self.do_hint), (None, self.do_err)):
+        for name, cb in (("Подсказка", self.do_hint), (None, self.do_err)):
             b = self.err_btn if name is None else RBtn(name)
             b.bind(on_release=lambda *_, f=cb: f())
             r2.add_widget(b)
@@ -948,33 +787,28 @@ class GameScreen(Screen):
             app.save_progress(self.skey, g)
             if g.done and not g.celebrated:
                 g.celebrated = True
-                app.on_win(self.pic, self.sector)
+                app.on_win(self.pic)
 
 
 class HomeScreen(Screen):
-    PAGE = 6
+    PAGE = 12
 
     def __init__(self, **kw):
         super().__init__(**kw)
-        self.cat, self.page = "Все", 0
+        self.page = 0
         root = BoxLayout(orientation="vertical", padding=dp(14), spacing=dp(8))
         self.add_widget(root)
-        root.add_widget(lab("Цветные нонограммы", 26, GOLD, True, h=44))
+        root.add_widget(lab("Секретные картины", 26, GOLD, True, h=44))
         self.sub = lab("", 14, MUTED, h=22)
         root.add_widget(self.sub)
-        drow = BoxLayout(size_hint_y=None, height=dp(42), spacing=dp(6))
+        drow = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(6))
         self.dbtn = []
-        for i, (name, n, _, k) in enumerate(DIFFS):
-            b = RBtn("%s\n%dx%d" % (name, n * k, n * k), font_size=sp(13))
+        for i, (name, n, _) in enumerate(DIFFS):
+            b = RBtn("%s\n%dx%d" % (name, n, n), font_size=sp(13))
             b.bind(on_release=lambda *_, k=i: self.set_diff(k))
             self.dbtn.append(b)
             drow.add_widget(b)
         root.add_widget(drow)
-        self.chips_sv = ScrollView(size_hint_y=None, height=dp(44), do_scroll_y=False)
-        self.chips = BoxLayout(size_hint_x=None, spacing=dp(8))
-        self.chips.bind(minimum_width=self.chips.setter("width"))
-        self.chips_sv.add_widget(self.chips)
-        root.add_widget(self.chips_sv)
         self.scroll = ScrollView(do_scroll_x=False)
         root.add_widget(self.scroll)
 
@@ -982,10 +816,6 @@ class HomeScreen(Screen):
         app = MDApp.get_running_app()
         app.data["diff"] = k
         app.save()
-        self.refresh()
-
-    def set_cat(self, c):
-        self.cat, self.page = c, 0
         self.refresh()
 
     def go_page(self, d):
@@ -1009,34 +839,38 @@ class HomeScreen(Screen):
         di = d["diff"]
         for i, b in enumerate(self.dbtn):
             b.set_bg(SELC if i == di else PANEL2)
-        k = DIFFS[di][3]
-        done = sum(1 for p in PICS if len(app.done_sectors(p["id"])) == k * k)
-        self.sub.text = "Собрано картин: %d из %d   (секторов в картине: %d)" % (done, len(PICS), k * k)
-        self.chips.clear_widgets()
-        for c in CATS:
-            self.chips.add_widget(RBtn(c, bg=SELC if c == self.cat else PANEL2, size_hint_x=None,
-                                       width=dp(30) + dp(10) * len(c),
-                                       on_release=lambda *_, c=c: self.set_cat(c)))
+        done = sum(1 for p in PICS if d["saves"].get("%s|%d" % (p["id"], di), {}).get("done"))
+        self.sub.text = "Разгадано: %d из %d" % (done, len(PICS))
         self.scroll.clear_widgets()
-        box = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(14), padding=[0, dp(6), 0, dp(20)])
+        box = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(12), padding=[0, dp(6), 0, dp(20)])
         box.bind(minimum_height=box.setter("height"))
-        items = [p for p in PICS if self.cat == "Все" or p["cat"] == self.cat]
-        pages = max(1, -(-len(items) // self.PAGE))
+        pages = max(1, -(-len(PICS) // self.PAGE))
         self.page = min(self.page, pages - 1)
-        for p in items[self.page * self.PAGE:(self.page + 1) * self.PAGE]:
-            ds = app.done_sectors(p["id"])
-            status = "собрана" if len(ds) == k * k else "%d/%d" % (len(ds), k * k)
+        grid = GridLayout(cols=3, size_hint_y=None, spacing=dp(10))
+        grid.bind(minimum_height=grid.setter("height"))
+        for p in PICS[self.page * self.PAGE:(self.page + 1) * self.PAGE]:
+            sv = d["saves"].get("%s|%d" % (p["id"], di), {})
+            solved = bool(sv.get("done"))
+            if solved:
+                cap = p["title"]
+            elif sv.get("pct"):
+                cap = "№%d  %d%%" % (p["no"], sv["pct"])
+            else:
+                cap = "№%d" % p["no"]
             card = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(4))
             card.bind(minimum_height=card.setter("height"))
-            card.add_widget(lab("%s   %s" % (p["title"], status), 17, TXT, True, h=28, align="left"))
-            if p["author"]:
-                card.add_widget(lab(p["author"][:70], 12, MUTED, h=18, align="left"))
-            pv = PictureView(("p", p["id"]), k, ds, size_hint=(1, None),
-                             on_pick=lambda i, p=p: app.open_puzzle(p, i))
-            pv.ghost = .35
-            pv.bind(width=lambda w, v: setattr(w, "height", v))
-            card.add_widget(pv)
-            box.add_widget(card)
+            fl = FloatLayout(size_hint=(1, None))
+            fl.bind(width=lambda w, v: setattr(w, "height", v))
+            pv = PictureView(("p", p["id"]), 1, [0] if solved else [],
+                             on_pick=lambda i, p=p: app.open_puzzle(p))
+            pv.lock, pv.pick_all, pv.ghost = False, True, 0
+            fl.add_widget(pv)
+            if not solved:
+                fl.add_widget(Label(text="?", font_size=sp(46), bold=True, color=(1, 1, 1, .45)))
+            card.add_widget(fl)
+            card.add_widget(lab(cap, 13, TXT if solved else MUTED, h=20))
+            grid.add_widget(card)
+        box.add_widget(grid)
         if pages > 1:
             box.add_widget(self._nav(pages))
         self.scroll.add_widget(box)
@@ -1090,49 +924,41 @@ class PicrossApp(MDApp):
         self.sm.current = "home"
         self.home.refresh()
 
-    def done_sectors(self, pid):
+    def open_puzzle(self, p):
         di = self.data["diff"]
-        k = DIFFS[di][3]
-        sv = self.data["saves"]
-        return [i for i in range(k * k) if sv.get("%s|%d|%d" % (pid, di, i), {}).get("done")]
-
-    def open_puzzle(self, p, sector):
-        di = self.data["diff"]
-        _, size, ncol, k = DIFFS[di]
-        skey = "%s|%d|%d" % (p["id"], di, sector)
+        _, size, ncol = DIFFS[di]
+        skey = "%s|%d" % (p["id"], di)
         busy = ModalView(size_hint=(.7, None), height=dp(90), auto_dismiss=False, background_color=(0, 0, 0, .6))
         busy.add_widget(lab("Готовлю головоломку…", 18))
         busy.open()
 
         def go(dt):
-            pz = build_puzzle(("p", p["id"]), size, ncol, k, sector)
+            pz = build_puzzle(("p", p["id"]), size, ncol)
             g = Picross(pz, self.data["saves"].get(skey, {}).get("cells"))
             busy.dismiss()
-            self.gs.start(g, p, skey, sector, k)
+            self.gs.start(g, p, skey)
             self.sm.current = "game"
 
         Clock.schedule_once(go, .2)
 
-    def on_win(self, pic, sector):
-        k = DIFFS[self.data["diff"]][3]
-        done = self.done_sectors(pic["id"])
-        full = len(done) >= k * k
-        mv = ModalView(size_hint=(.94, None), height=dp(150) + min(Window.width * .86, Window.height * .5),
-                       auto_dismiss=False, background_color=(0, 0, 0, .75))
-        box = BoxLayout(orientation="vertical", padding=dp(14), spacing=dp(10))
-        box.add_widget(lab("Картина собрана!" if full else "Открыта часть: %d из %d" % (len(done), k * k), 22, GOLD, True, h=40))
-        side = min(Window.width * .86, Window.height * .5)
+    def on_win(self, pic):
+        side = min(Window.width * .86, Window.height * .46)
+        mv = ModalView(size_hint=(.94, None), height=dp(190) + side, auto_dismiss=False,
+                       background_color=(0, 0, 0, .78))
+        box = BoxLayout(orientation="vertical", padding=dp(14), spacing=dp(8))
+        box.add_widget(lab("Секрет раскрыт!", 22, GOLD, True, h=38))
+        box.add_widget(lab(pic["title"], 26, TXT, True, h=40))
         anchor = AnchorLayout()
-        pv = PictureView(("p", pic["id"]), k, done, size_hint=(None, None), size=(side, side))
+        pv = PictureView(("p", pic["id"]), 1, [0], size_hint=(None, None), size=(side, side))
         anchor.add_widget(pv)
         box.add_widget(anchor)
-        b = RBtn("К галерее" if full else "Дальше", bg=SELC, size_hint_y=None, height=dp(52), font_size=sp(18))
+        b = RBtn("К галерее", bg=SELC, size_hint_y=None, height=dp(52), font_size=sp(18))
         b.bind(on_release=lambda *_: (mv.dismiss(), self.go_home()))
         box.add_widget(b)
         mv.add_widget(box)
         mv.open()
-        pv.fresh, pv.fresh_a = sector, 0
-        Animation(fresh_a=1, d=1.6, t="out_quad").start(pv)
+        pv.fresh, pv.fresh_a = 0, 0
+        Animation(fresh_a=1, d=1.8, t="out_quad").start(pv)
 
 
 if __name__ == "__main__":
